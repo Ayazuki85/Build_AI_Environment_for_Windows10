@@ -83,6 +83,10 @@ ctrl+o 展开为 19 行完整快捷键清单（中断生成 / 清空输入框 / 
 键位（同 /快捷键 的 `ctx.ui.custom()` 注入方式），改过 `keybindings.json` 后
 显示自定义键位。行定义与翻译见 `header-zh.ts`。
 
+启动时的模型范围提示也由该扩展汉化为 `模型范围：…（按 Ctrl+P 循环切换）`。
+普通模式的启动输出与全屏模式的独立提示均已覆盖；模型 ID、列表顺序、颜色和真实
+键位沿用内置逻辑，不修改 pi 的 `dist` 文件。
+
 已知限制：
 
 - `--verbose` 的初始展开状态扩展无法检测（`getStartupExpansionState` 读内部
@@ -90,7 +94,9 @@ ctrl+o 展开为 19 行完整快捷键清单（中断生成 / 清空输入框 / 
 - `quietStartup: true` 时内置页眉为空，本功能跳过安装；`--verbose` +
   安静启动的组合下不会显示中文页眉。
 - logo 主名硬编码为 `pi`（内置 APP_NAME 未导出；仅品牌 fork 会不同）。
-- 要恢复内置页眉：删除 `index.ts` 中 `installHeaderFeature(pi)` 一行并重启。
+- 模型范围提示通过幂等包装内部方法 `InteractiveMode.prototype.getModelScopeNotice()`
+  实现；pi 升级若更改该方法名会安全回退英文，原型补丁需重启才能卸载。
+- 要恢复内置页眉与模型范围提示：删除 `index.ts` 中 `installHeaderFeature(pi)` 一行并重启。
 
 ## 功能六：bash / write 工具块汉化
 

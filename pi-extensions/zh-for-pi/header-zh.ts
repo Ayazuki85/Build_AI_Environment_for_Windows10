@@ -1,5 +1,5 @@
 /**
- * header-zh — 启动页眉汉化（logo 下方的快捷键提示 + onboarding 文案）
+ * header-zh — 启动页眉与模型范围提示汉化（快捷键提示 + onboarding + model scope）
  *
  * 复刻内置 builtInHeader（interactive-mode.js init() 中的 BuiltInHeader）：
  * 收起态 = logo（1.1.0 起为双色 half-block logo，Apple Terminal 回退文字 Pi）
@@ -12,13 +12,23 @@
  * （同步 done 捕获、零闪烁，同 /快捷键），改过 keybindings.json 后显示自定义键位。
  * 安静启动（quietStartup: true）时内置页眉为空 Text，本功能跳过安装。
  *
+ * 模型范围提示在普通模式早于 session_start 输出、全屏模式独立添加，故在扩展工厂
+ * 调用 installHeaderFeature 时幂等包装 InteractiveMode.prototype.getModelScopeNotice；
+ * 两种模式共用纯文本翻译，不修改 pi dist。原型补丁需重启 pi 才能卸载。
+ *
  * 对应 pi 版本：1.5.2（模板见 dist/modes/interactive/interactive-mode.js init()，
  * logo 见 dist/modes/interactive/components/pi-logo.js，
  * 键位辅助见 dist/modes/interactive/components/keybinding-hints.js）
  * 已知取舍：内置 logo 的点击彩蛋（playPiLogo3d）未公开导出，中文页眉不响应点击。
  */
 
-import { getAgentDir, VERSION, type ExtensionAPI, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
+import {
+	getAgentDir,
+	InteractiveMode,
+	VERSION,
+	type ExtensionAPI,
+	type KeybindingsManager,
+} from "@earendil-works/pi-coding-agent";
 import {
 	backgroundAnsi,
 	Container,
@@ -213,12 +223,48 @@ export class ZhHeader extends Text {
 	}
 }
 
+// —— 模型范围提示（普通模式 console.log 与全屏模式 ThemedText 共用）——
+
+type ModelScopeNoticeMethod = (this: unknown, ...args: unknown[]) => string | undefined;
+
+interface ModelScopeNoticeProto {
+	getModelScopeNotice: ModelScopeNoticeMethod;
+	__zhForPiModelScopeNoticePatched?: boolean;
+	__zhForPiModelScopeNoticeTranslate?: typeof translateModelScopeNotice;
+}
+
+/** 仅翻译固定文案，保留模型列表、真实键位与 ANSI 样式；未命中时安全回退英文。 */
+export function translateModelScopeNotice(notice: string): string {
+	return notice
+		.replace("Model scope: ", "模型范围：")
+		.replace(/ \(([^()\r\n]+) to cycle\)/, "（按 $1 循环切换）");
+}
+
+/**
+ * 扩展工厂阶段安装，确保早于 InteractiveMode.init()。
+ * 原方法闭包只包装一次；/reload 仅刷新翻译句柄，避免多层嵌套。
+ */
+function installModelScopeNoticePatch(): void {
+	const proto = InteractiveMode.prototype as unknown as ModelScopeNoticeProto;
+	if (typeof proto.getModelScopeNotice !== "function") return;
+	proto.__zhForPiModelScopeNoticeTranslate = translateModelScopeNotice;
+	if (proto.__zhForPiModelScopeNoticePatched) return;
+	const original = proto.getModelScopeNotice;
+	proto.getModelScopeNotice = function (this: unknown, ...args: unknown[]): string | undefined {
+		const notice = original.apply(this, args);
+		if (notice === undefined) return undefined;
+		return proto.__zhForPiModelScopeNoticeTranslate?.(notice) ?? notice;
+	};
+	proto.__zhForPiModelScopeNoticePatched = true;
+}
+
 /**
  * session_start 时安装中文启动页眉（new/resume/fork/reload 后自动重装）。
  * 要恢复内置页眉：删除 index.ts 中 installHeaderFeature(pi) 一行并重启 pi
  * （或会话内任意扩展调 ctx.ui.setHeader(undefined)）。
  */
 export function installHeaderFeature(pi: ExtensionAPI): void {
+	installModelScopeNoticePatch();
 	pi.on("session_start", async (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		// 安静启动时内置页眉为空 Text，不替换
