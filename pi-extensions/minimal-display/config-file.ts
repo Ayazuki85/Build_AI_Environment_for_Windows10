@@ -123,6 +123,9 @@ function coerce(raw: unknown, into: Settings): Settings {
   if (raw.activitySummary === "elapsed" || raw.activitySummary === "tools") {
     out.activitySummary = raw.activitySummary;
   }
+  if (raw.mcpNameStyle === "full" || raw.mcpNameStyle === "operation") {
+    out.mcpNameStyle = raw.mcpNameStyle;
+  }
   if (Array.isArray(raw.excludeTools)) {
     out.excludeTools = raw.excludeTools.filter((name): name is string => typeof name === "string");
   }

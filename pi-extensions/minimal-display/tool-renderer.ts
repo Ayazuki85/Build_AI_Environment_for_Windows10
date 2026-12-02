@@ -172,7 +172,8 @@ export function createToolRenderer(deps: RendererDeps): ToolRenderer {
 
       // Painted at render time, so theme/settings toggles apply to existing rows.
       const expanded = context.expanded === true;
-      const rowName = summaryName(name, args);
+      const fullName = summaryName(name, args, "full");
+      const operationName = summaryName(name, args, "operation");
       const paint = (_width: number) => {
         const painter = new Painter(theme, config);
         const badge = timerBadge(status.elapsed, config);
@@ -181,7 +182,7 @@ export function createToolRenderer(deps: RendererDeps): ToolRenderer {
           return painter.labeled({
             glyph: status.glyph,
             glyphColor: status.color,
-            label: rowName,
+            label: config.get("mcpNameStyle") === "operation" ? operationName : fullName,
             labelColor: status.color,
             badge,
             details: `${config.glyphs().count}1`,
@@ -213,7 +214,7 @@ export function createToolRenderer(deps: RendererDeps): ToolRenderer {
         component.setRow(paint);
         return component;
       }
-      grouping.observe(id, rowName, status.outcome, expanded);
+      grouping.observe(id, fullName, status.outcome, expanded, true, "tool", operationName);
       component.setRow(
         (width) => grouping.rowFor(id, new Painter(theme, config), () => paint(width)),
         (onHeader) => grouping.click(id, onHeader),

@@ -188,7 +188,7 @@ export class Painter {
    */
   header(): Row {
     const ascii = this.config.get("glyphStyle") === "ascii";
-    const text = `${OPEN_MARKER[this.config.get("glyphStyle")]} Expanded ${ascii ? "-" : "·"} click to fold`;
+    const text = `${OPEN_MARKER[this.config.get("glyphStyle")]} 已展开 ${ascii ? "-" : "·"} 点击折叠`;
     return { gutter: this.config.get("gutter") ? "   " : "", text: this.theme.fg("muted", text) };
   }
 

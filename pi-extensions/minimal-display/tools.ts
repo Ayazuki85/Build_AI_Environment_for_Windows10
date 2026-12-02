@@ -9,6 +9,8 @@
  * force it to split on the first space, assuming no label contains one.
  */
 
+import type { McpNameStyle } from "./config.ts";
+
 /** Native tools with a per-tool details extractor below. */
 // `as const` preserves literal names instead of widening every item to string.
 export const BUILT_INS = ["read", "bash", "edit", "write", "grep", "find", "ls"] as const;
@@ -129,12 +131,19 @@ export function describeTool(name: string, args: any, options: DescribeOptions =
  * `mcp` rows label themselves `mcp` for readability, but a summary of five
  * different MCP calls reading `mcp ×5` would hide which servers were touched.
  */
-export function summaryName(name: string, args: any): string {
+export function summaryName(name: string, args: any, style: McpNameStyle = "full"): string {
   if (isBuiltIn(name) || name === "mcpScript") return name;
   if (name === "mcp") return compact(args?.tool) || "mcp";
   if (name.startsWith("mcp__")) {
     const tool = compact(args?.tool);
-    return tool ? `${tool} @ ${name.slice("mcp__".length)}` : name;
+    if (style === "operation") {
+      if (tool) return tool;
+      const boundary = name.lastIndexOf("__");
+      const operation = boundary > "mcp__".length ? name.slice(boundary + 2) : "";
+      return operation || name;
+    }
+    const server = name.slice("mcp__".length);
+    return tool ? `${tool} @ ${server}` : name;
   }
   return name;
 }

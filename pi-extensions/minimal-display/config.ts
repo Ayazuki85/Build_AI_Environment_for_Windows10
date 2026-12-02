@@ -80,6 +80,7 @@ export const DEFAULT_TOKENS: Tokens = {
 
 /** Settings `/display` can edit: visible effect, no vocabulary needed. */
 export type ActivitySummary = "elapsed" | "tools";
+export type McpNameStyle = "full" | "operation";
 
 export const PRESET_NAMES = ["off", "lite", "full", "max", "custom"] as const;
 export type Preset = (typeof PRESET_NAMES)[number];
@@ -111,6 +112,8 @@ export type BasicSettings = {
   foldIntermediateActivity: boolean;
   /** What replaces the activity hidden before the latest prose block. */
   activitySummary: ActivitySummary;
+  /** Show full MCP names or only the operation in collapsed rows and summaries. */
+  mcpNameStyle: McpNameStyle;
   /** Draw the left gutter bar. */
   gutter: boolean;
   /** Show the elapsed badge while a tool runs. */
@@ -141,6 +144,7 @@ export const DEFAULT_BASIC: BasicSettings = {
   groupToolRuns: true,
   foldIntermediateActivity: false,
   activitySummary: "elapsed",
+  mcpNameStyle: "full",
   gutter: true,
   timer: true,
   thinkingAsToolCall: false,

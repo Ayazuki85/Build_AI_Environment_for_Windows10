@@ -11,6 +11,7 @@ import {
   type BasicSettings,
   type Config,
   type GlyphStyle,
+  type McpNameStyle,
   type Preset,
   type Settings,
 } from "./config.ts";
@@ -48,6 +49,11 @@ export const FIELDS: Field[] = [
     label: "活动摘要",
     description: "选择折叠活动的替代内容：显示实际耗时，或显示用过的工具计数。",
     activityOption: true,
+  },
+  {
+    key: "mcpNameStyle",
+    label: "MCP 名称",
+    description: "选择折叠单行和工具汇总显示完整 MCP 名称，还是只显示操作名；Ctrl+O 展开详情保持完整信息。",
   },
   {
     key: "gutter",
@@ -94,13 +100,18 @@ const PRESET_LABELS: Record<Preset, string> = {
 };
 const ACTIVITY_LABELS: Record<ActivitySummary, string> = { elapsed: "耗时", tools: "工具计数" };
 const GLYPH_LABELS: Record<GlyphStyle, string> = { unicode: "Unicode", ascii: "ASCII" };
+const MCP_NAME_LABELS: Record<McpNameStyle, string> = {
+  full: "完整名称",
+  operation: "仅操作名",
+};
 
 function keyForLabel<T extends string>(labels: Record<T, string>, text: string): T | undefined {
   return (Object.keys(labels) as T[]).find((key) => labels[key] === text);
 }
 
 /** Chinese is display-only; unknown runtime values remain visible instead of being coerced. */
-export function displayValue(value: BasicValue): string {
+export function displayValue(value: BasicValue, key?: BasicKey): string {
+  if (key === "mcpNameStyle") return MCP_NAME_LABELS[value as McpNameStyle];
   if (isPreset(value)) return PRESET_LABELS[value];
   if (value === "elapsed" || value === "tools") return ACTIVITY_LABELS[value];
   if (value === "unicode" || value === "ascii") return GLYPH_LABELS[value];
@@ -121,6 +132,9 @@ export function parseDisplayValue<K extends BasicKey>(key: K, text: string): Bas
     case "glyphStyle":
       value = keyForLabel(GLYPH_LABELS, text);
       break;
+    case "mcpNameStyle":
+      value = keyForLabel(MCP_NAME_LABELS, text);
+      break;
     default:
       value = text === "开启" ? true : text === "关闭" ? false : undefined;
   }
@@ -130,6 +144,7 @@ export function parseDisplayValue<K extends BasicKey>(key: K, text: string): Bas
 const CHOICES: Partial<Record<BasicKey, string[]>> = {
   preset: PRESET_NAMES.map((preset) => PRESET_LABELS[preset]),
   activitySummary: ["耗时", "工具计数"],
+  mcpNameStyle: ["完整名称", "仅操作名"],
   glyphStyle: ["Unicode", "ASCII"],
 };
 
@@ -138,7 +153,7 @@ const isLook = (key: string) => (LOOK_KEYS as readonly string[]).includes(key);
 export function items(settings: Settings, dim?: (text: string) => string): SettingItem[] {
   return FIELDS.filter((field) => !field.activityOption || settings.foldIntermediateActivity).map(
     ({ key, label, description }) => {
-      const value = displayValue(settings[key]);
+      const value = displayValue(settings[key], key);
       if (dim && isLook(key)) {
         const shown = dim(value);
         const hint = `当前值由“${displayValue(settings.preset)}”预设提供。将“预设”切换为“自定义（可编辑）”后即可修改；你自己的设置值会保留。`;

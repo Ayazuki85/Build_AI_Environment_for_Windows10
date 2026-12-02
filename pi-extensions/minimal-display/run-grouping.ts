@@ -11,7 +11,7 @@
  * no core rebuild and no core patch.
  */
 
-import type { Config } from "./config.ts";
+import type { Config, McpNameStyle } from "./config.ts";
 import type { Count, Painter, Row, RunSummary } from "./row.ts";
 
 export type Outcome = "success" | "failure" | "pending";
@@ -22,6 +22,7 @@ type EntryKind = "tool" | "thinking" | "prose" | "other";
 type Entry = {
   id: string;
   name: string;
+  operationName: string;
   outcome: Outcome;
   kind: EntryKind;
   cycle: number;
@@ -94,10 +95,11 @@ export class RunGrouping {
     expanded: boolean,
     foldable = true,
     kind: EntryKind = "tool",
+    operationName = name,
   ): void {
     const existing = this.byId.get(id);
     if (!existing) {
-      const entry: Entry = { id, name, outcome, kind, cycle: this.cycle, expanded, foldable };
+      const entry: Entry = { id, name, operationName, outcome, kind, cycle: this.cycle, expanded, foldable };
       this.byId.set(id, entry);
       this.entries.push(entry);
       this.invalidateViews();
@@ -105,12 +107,14 @@ export class RunGrouping {
     }
     if (
       existing.name === name &&
+      existing.operationName === operationName &&
       existing.outcome === outcome &&
       existing.expanded === expanded &&
       existing.foldable === foldable &&
       existing.kind === kind
     ) return;
     existing.name = name;
+    existing.operationName = operationName;
     existing.outcome = outcome;
     existing.expanded = expanded;
     existing.foldable = foldable;
@@ -312,6 +316,7 @@ export class RunGrouping {
     const key = [
       this.version,
       this.config.get("groupToolRuns"),
+      this.config.get("mcpNameStyle"),
       this.config.get("thinkingAsToolCall"),
       this.config.get("foldIntermediateActivity"),
       this.config.get("keepActiveToolsExpanded"),
@@ -337,7 +342,10 @@ export class RunGrouping {
         ) last++;
         if (last - first > 1) {
           for (let index = first; index < last - 1; index++) grouped.set(this.entries[index].id, "hide");
-          grouped.set(this.entries[last - 1].id, summarize(this.entries.slice(first, last)));
+          grouped.set(
+            this.entries[last - 1].id,
+            summarize(this.entries.slice(first, last), this.config.get("mcpNameStyle")),
+          );
         }
         first = last;
       }
@@ -364,7 +372,9 @@ export class RunGrouping {
         const tail = collapsible.at(-1);
         if (tail) activity.set(tail.id, "summary");
         const actionEntries = beforeLatest.filter(isAction);
-        if (actionEntries.length > 0) actions.set(cycleId, summarize(actionEntries));
+        if (actionEntries.length > 0) {
+          actions.set(cycleId, summarize(actionEntries, this.config.get("mcpNameStyle")));
+        }
       }
     }
 
@@ -430,9 +440,13 @@ export class RunGrouping {
 const isAction = (entry: Entry) => entry.kind === "tool" || entry.kind === "thinking";
 
 /** Group a run's entries by outcome, each in first-seen order. */
-export function summarize(run: Entry[]): RunSummary {
+export function summarize(run: Entry[], style: McpNameStyle = "full"): RunSummary {
   const named = (outcome: Outcome) =>
-    countNames(run.filter((entry) => entry.outcome === outcome).map((entry) => entry.name));
+    countNames(
+      run
+        .filter((entry) => entry.outcome === outcome)
+        .map((entry) => style === "operation" ? entry.operationName : entry.name),
+    );
   return { done: named("success"), failed: named("failure"), running: named("pending") };
 }
 
