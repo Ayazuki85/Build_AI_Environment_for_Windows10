@@ -27,7 +27,10 @@
  *   检查前不应影响 shell 选择，也避免不可信仓库注入 shellPath）
  * - 仅在 TUI 模式注册覆盖（print/rpc 无渲染需求，不动内置工具）
  *
- * 对应 pi 版本：1.5.2
+ * 对应 pi 版本：1.7.0
+ * 1.7.0 同步：内置 bash 渲染逻辑与 ANSI 私有前缀处理均无变化。
+ * 1.6.1 同步：新增 fullOutputError，尾注剥除同时识别保存失败原因，并在警告区
+ * 显示完整输出无法保存的原因；其余渲染逻辑不变。
  * 1.5.0 同步：stripAnsi 接受紧跟真实 CSI 引导符的 <、=、> 私有前缀，
  * 完整剥离 ESC[<35;59;1M 等序列，同时保留 ESC= / ESC> 后的普通文本。
  * 1.4.0 同步：渲染逻辑无变更（renderers/bash.js 的 BASH_PREVIEW_LINES=5、
@@ -93,7 +96,7 @@ type ZhBashResult = AgentToolResult<BashToolDetails | undefined>;
 
 // —— 内置 render-utils 的本地化复刻（stripAnsi / sanitizeBinaryOutput 未公开导出）——
 
-// 派生自 ansi-regex（MIT，Sindre Sorhus）——与 1.5.2 的 dist/utils/ansi.js 同一实现
+// 派生自 ansi-regex（MIT，Sindre Sorhus）——与 1.6.1 的 dist/utils/ansi.js 同一实现
 function ansiRegex(): RegExp {
 	const ST = "(?:\\u0007|\\u001B\\u005C|\\u009C)";
 	const osc = `(?:\\u001B\\][\\s\\S]*?${ST})`;
@@ -139,7 +142,7 @@ function truncateToVisualLines(
 ): { visualLines: string[]; skippedCount: number } {
 	if (!text) return { visualLines: [], skippedCount: 0 };
 	const all = new Text(text, 0, 0).render(width);
-	if (all.length <= maxVisualLines) return { visualLines: all, skippedCount: 0 };
+	if (all.length <= maxVisualLines) return { visualLines: [...all], skippedCount: 0 };
 	return { visualLines: all.slice(-maxVisualLines), skippedCount: all.length - maxVisualLines };
 }
 
@@ -183,10 +186,12 @@ function rebuildResultComponent(
 	let output = getBashTextOutput(result).trim();
 	const truncation = result.details?.truncation;
 	const fullOutputPath = result.details?.fullOutputPath;
-	// 与内置一致：最终态剥掉尾随的面向模型的截断脚注 "[Showing lines X-Y ... Full output: ...]"
-	if (!options.isPartial && truncation?.truncated && fullOutputPath && output.endsWith("]")) {
+	const fullOutputError = result.details?.fullOutputError;
+	// 与内置一致：最终态剥掉尾随的面向模型截断脚注，其中标明完整输出文件或保存失败原因
+	const footerMarker = fullOutputPath ?? fullOutputError;
+	if (!options.isPartial && truncation?.truncated && footerMarker && output.endsWith("]")) {
 		const footerStart = output.lastIndexOf("\n\n[");
-		if (footerStart !== -1 && output.slice(footerStart).includes(fullOutputPath)) {
+		if (footerStart !== -1 && output.slice(footerStart).includes(footerMarker)) {
 			output = output.slice(0, footerStart).trimEnd();
 		}
 	}
@@ -229,10 +234,12 @@ function rebuildResultComponent(
 		}
 	}
 
-	if (truncation?.truncated || fullOutputPath) {
+	if (truncation?.truncated || fullOutputPath || fullOutputError) {
 		const warnings: string[] = [];
 		if (fullOutputPath) {
 			warnings.push(`完整输出: ${fullOutputPath}`);
+		} else if (fullOutputError) {
+			warnings.push(`无法保存完整输出: ${fullOutputError}`);
 		}
 		if (truncation?.truncated) {
 			if (truncation.truncatedBy === "lines") {

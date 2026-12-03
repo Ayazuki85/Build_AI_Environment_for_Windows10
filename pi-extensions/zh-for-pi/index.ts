@@ -2,29 +2,35 @@
  * zh-for-pi — 中文设置面板 + 中文 footer
  *
  * /设置：以中文查看和修改 pi 设置，读写同一个 ~/.pi/agent/settings.json，
- * 条目与内置 /settings 面板 100% 对齐（35 项 + 3 个子菜单，支持搜索）。
+ * 条目与内置 /settings 面板 100% 对齐（34 项 + 4 个子菜单，支持搜索）。
  * 另含：斜杠命令描述汉化、/快捷键 中文表、中文 footer（含 TPS，见 footer.ts）、
  * 中文启动页眉（logo 下快捷键提示 + onboarding 文案，ctrl+o 可展开，见 header-zh.ts）、
  * bash 工具结果块汉化（耗时/截断警告/展开提示，同名覆盖内置 bash，见 bash-zh.ts）、
  * write 工具调用块汉化（截断提示，同名覆盖内置 write，见 write-zh.ts）、
  * 全屏模式「回到底部」浮动提示汉化（滚离底部时显示 ↓ 跳转到最新消息，见 scroll-indicator-zh.ts）。
+ * /tree 会话树及分支摘要/导航流程汉化（命令名不变，见 tree-zh.ts）。
  *
- * 对应 pi 版本：1.5.2
+ * 对应 pi 版本：1.7.0
  */
 import {
 	DynamicBorder,
+	ExtensionEditorComponent,
+	ExtensionSelectorComponent,
 	getAgentDir,
 	getMarkdownTheme,
 	getSelectListTheme,
 	getSettingsListTheme,
 	type ExtensionAPI,
 	type ExtensionCommandContext,
+	InteractiveMode,
 	type KeybindingsManager,
 	type Theme,
+	TreeSelectorComponent,
 } from "@earendil-works/pi-coding-agent";
 import { getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
 import {
 	Container,
+	CURSOR_MARKER,
 	fuzzyFilter,
 	getCapabilities,
 	getKeybindings,
@@ -33,6 +39,8 @@ import {
 	SelectList,
 	Spacer,
 	Text,
+	truncateToWidth,
+	wrapTextWithAnsi,
 	type Component,
 	type Keybinding,
 	type SelectItem,
@@ -46,6 +54,7 @@ import { installBashZhFeature } from "./bash-zh.ts";
 import { installWriteZhFeature } from "./write-zh.ts";
 import { installScrollIndicatorZhFeature } from "./scroll-indicator-zh.ts";
 import { installMcpZhFeature } from "./mcp-zh.ts";
+import { installTreeZhFeature } from "./tree-zh.ts";
 import { wrapProvider } from "./commands-zh.ts";
 import { installFooterFeature } from "./footer.ts";
 import { installHeaderFeature } from "./header-zh.ts";
@@ -55,6 +64,7 @@ import {
 	displayForRaw,
 	ITEMS,
 	modelThinkingSummary,
+	optionsForRaw,
 	rawForDisplay,
 	visibleItems,
 	type ItemDef,
@@ -77,18 +87,22 @@ interface PanelDeps {
 	notifySaved: () => void;
 }
 
+/** 内置未配置 theme 时使用终端配色生成的 system 主题。 */
+const SYSTEM_THEME_NAME = "system";
+
 // —— 主面板 ——
 
 function buildSettingItem(def: ItemDef, deps: PanelDeps): SettingItem {
 	if (def.type === "submenu") {
 		return buildSubmenuItem(def, deps);
 	}
+	const raw = currentRaw(def, deps.settings);
 	return {
 		id: def.id,
 		label: def.label,
 		description: def.description,
-		currentValue: displayForRaw(def, currentRaw(def, deps.settings)),
-		values: def.options.map((o) => o.display),
+		currentValue: displayForRaw(def, raw),
+		values: optionsForRaw(def, raw).map((o) => o.display),
 	};
 }
 
@@ -101,6 +115,14 @@ function buildSubmenuItem(def: ItemDef, deps: PanelDeps): SettingItem {
 				description: def.description,
 				currentValue: "配置",
 				submenu: (_currentValue, done) => new WarningsSubmenu(deps, () => done()),
+			};
+		case "notices":
+			return {
+				id: def.id,
+				label: def.label,
+				description: def.description,
+				currentValue: "配置",
+				submenu: (_currentValue, done) => new NoticesSubmenu(deps, () => done()),
 			};
 		case "model-thinking": {
 			const stored = getByPath(deps.settings, ["modelThinkingLevels"]);
@@ -119,7 +141,7 @@ function buildSubmenuItem(def: ItemDef, deps: PanelDeps): SettingItem {
 		}
 		case "theme": {
 			const stored = getByPath(deps.settings, ["theme"]);
-			const setting = typeof stored === "string" && stored.length > 0 ? stored : "dark";
+			const setting = typeof stored === "string" && stored.length > 0 ? stored : SYSTEM_THEME_NAME;
 			return {
 				id: def.id,
 				label: def.label,
@@ -168,6 +190,55 @@ class WarningsSubmenu extends Container {
 			getSettingsListTheme(),
 			(_id, newValue) => {
 				setByPath(deps.settings, ["warnings", "anthropicExtraUsage"], newValue === "开 (true)");
+				deps.save();
+				deps.markDirty();
+				deps.notifySaved();
+			},
+			onClose,
+		);
+		this.addChild(this.list);
+	}
+
+	handleInput(data: string): void {
+		this.list.handleInput(data);
+	}
+}
+
+// —— notices 子菜单 ——
+
+class NoticesSubmenu extends Container {
+	private readonly list: SettingsList;
+
+	constructor(deps: PanelDeps, onClose: () => void) {
+		super();
+		const definitions = [
+			{
+				id: "cacheMisses",
+				label: "缓存未命中",
+				description: "响应导致提示缓存的较大部分被重新计费时显示通知",
+			},
+			{ id: "cacheWarming", label: "缓存预热", description: "显示缓存预热请求的费用" },
+			{ id: "compactionCosts", label: "压缩成本", description: "显示上下文压缩和分支摘要的费用" },
+			{
+				id: "reasoningDrops",
+				label: "推理内容丢弃",
+				description: "提供商从请求中丢弃推理项时显示通知",
+			},
+		];
+		this.list = new SettingsList(
+			definitions.map((definition) => {
+				const current = getByPath(deps.settings, ["notices", definition.id]);
+				const enabled = typeof current === "boolean" ? current : false; // pi 默认均为 false
+				return {
+					...definition,
+					currentValue: enabled ? "开 (true)" : "关 (false)",
+					values: ["开 (true)", "关 (false)"],
+				};
+			}),
+			definitions.length,
+			getSettingsListTheme(),
+			(id, newValue) => {
+				setByPath(deps.settings, ["notices", id], newValue === "开 (true)");
 				deps.save();
 				deps.markDirty();
 				deps.notifySaved();
@@ -420,7 +491,7 @@ class ModelThinkingSubmenu extends Container {
 		this.deps.pi.setThinkingLevel(effective);
 	}
 
-	render(width: number): string[] {
+	render(width: number): readonly string[] {
 		return this.active.render(width);
 	}
 
@@ -433,7 +504,7 @@ class ModelThinkingSubmenu extends Container {
 	}
 }
 
-// —— theme 子菜单（单一主题 / 自动模式亮暗主题对，选择时实时预览）——
+// —— theme 子菜单（单一主题立即生效；自动主题对保存后重载生效，取消不写配置）——
 
 const AUTOMATIC_THEME_VALUE = "/";
 
@@ -520,7 +591,6 @@ class ThemeSubmenu extends Container {
 	private singleTheme: string;
 	private lightTheme: string;
 	private darkTheme: string;
-	private readonly originalSetting: string;
 	private readonly availableThemes: string[];
 	private readonly terminalTheme: TerminalTheme;
 
@@ -530,8 +600,7 @@ class ThemeSubmenu extends Container {
 	) {
 		super();
 		const stored = getByPath(deps.settings, ["theme"]);
-		const setting = typeof stored === "string" && stored.length > 0 ? stored : "dark"; // pi 默认 dark
-		this.originalSetting = setting;
+		const setting = typeof stored === "string" && stored.length > 0 ? stored : SYSTEM_THEME_NAME;
 		this.availableThemes = deps.ctx.ui.getAllThemes().map((t) => t.name);
 		this.terminalTheme = detectTerminalTheme();
 
@@ -540,15 +609,15 @@ class ThemeSubmenu extends Container {
 		// 与内置 defaultAutomaticThemes 一致：无自动设置时亮/暗都取当前单一主题
 		const fixed = auto || setting.includes("/") ? undefined : setting;
 		const defaultPair = auto ?? {
-			lightTheme: preferredTheme(this.availableThemes, fixed, "dark"),
-			darkTheme: preferredTheme(this.availableThemes, fixed, "dark"),
+			lightTheme: preferredTheme(this.availableThemes, fixed, SYSTEM_THEME_NAME),
+			darkTheme: preferredTheme(this.availableThemes, fixed, SYSTEM_THEME_NAME),
 		};
 		this.lightTheme = defaultPair.lightTheme;
 		this.darkTheme = defaultPair.darkTheme;
 		this.singleTheme = preferredTheme(
 			this.availableThemes,
 			auto ? this.activeAutomaticTheme() : fixed,
-			"dark",
+			SYSTEM_THEME_NAME,
 		);
 		this.active = this.mode === "automatic" ? this.buildAutomaticMenu() : this.buildSingleMenu();
 	}
@@ -562,24 +631,26 @@ class ThemeSubmenu extends Container {
 		return this.mode === "automatic" ? `${this.lightTheme}/${this.darkTheme}` : this.singleTheme;
 	}
 
-	/** 实时预览（setTheme 立即换肤，经全局主题代理所有组件即时变色） */
-	private preview(setting: string): void {
-		const name = resolveThemeSetting(setting, this.terminalTheme);
-		if (name) this.deps.ctx.ui.setTheme(name);
-	}
-
-	/** 应用：写 settings.json + 立即生效，关闭子菜单并把设置字符串回显到主列表 */
+	/** 应用：单主题立即生效；自动主题对只保存原值并提示重载，避免被拆成单主题持久化。 */
 	private apply(setting: string): void {
 		setByPath(this.deps.settings, ["theme"], setting);
 		this.deps.save();
-		this.preview(setting);
+		if (parseAutoThemeSetting(setting)) {
+			this.deps.markDirty();
+			this.deps.notifySaved();
+		} else {
+			const name = resolveThemeSetting(setting, this.terminalTheme);
+			const result = name ? this.deps.ctx.ui.setTheme(name) : undefined;
+			if (!result?.success) {
+				this.deps.markDirty();
+				this.deps.notifySaved();
+			}
+		}
 		this.onClose(setting);
 	}
 
-	/** 取消：还原为打开面板时的主题 */
+	/** 没有预览副作用，取消只需关闭；不得写入或覆盖原主题设置。 */
 	private cancel(): void {
-		const name = resolveThemeSetting(this.originalSetting, this.terminalTheme);
-		if (name) this.deps.ctx.ui.setTheme(name);
 		this.onClose();
 	}
 
@@ -600,7 +671,6 @@ class ThemeSubmenu extends Container {
 			onSelect: (value) => {
 				if (value === AUTOMATIC_THEME_VALUE) {
 					this.mode = "automatic";
-					this.preview(this.currentSetting());
 					this.active = this.buildAutomaticMenu();
 					return;
 				}
@@ -608,9 +678,6 @@ class ThemeSubmenu extends Container {
 				this.apply(value);
 			},
 			onCancel: () => this.cancel(),
-			onSelectionChange: (value) => {
-				this.preview(value === AUTOMATIC_THEME_VALUE ? this.currentSetting() : value);
-			},
 		});
 	}
 
@@ -632,7 +699,6 @@ class ThemeSubmenu extends Container {
 				submenu: (_currentValue, done) =>
 					this.createThemeSelect("亮色主题", "选择终端亮色外观时使用的主题", this.lightTheme, done, (value) => {
 						this.lightTheme = value;
-						this.preview(this.currentSetting());
 						done(value);
 					}),
 			},
@@ -644,7 +710,6 @@ class ThemeSubmenu extends Container {
 				submenu: (_currentValue, done) =>
 					this.createThemeSelect("暗色主题", "选择终端暗色外观时使用的主题", this.darkTheme, done, (value) => {
 						this.darkTheme = value;
-						this.preview(this.currentSetting());
 						done(value);
 					}),
 			},
@@ -674,7 +739,6 @@ class ThemeSubmenu extends Container {
 				} else if (id === "single-mode") {
 					this.mode = "single";
 					this.singleTheme = this.activeAutomaticTheme();
-					this.preview(this.singleTheme);
 					this.active = this.buildSingleMenu();
 				}
 			},
@@ -688,7 +752,7 @@ class ThemeSubmenu extends Container {
 		};
 	}
 
-	/** 自动模式下的主题选择：选择时预览，Esc 放弃改动并还原预览 */
+	/** 自动模式下的主题选择：选择只更新待保存的主题对，Esc 直接放弃改动。 */
 	private createThemeSelect(
 		title: string,
 		description: string,
@@ -702,15 +766,11 @@ class ThemeSubmenu extends Container {
 			items: this.availableThemes.map((name) => ({ value: name, label: name })),
 			preselect: currentValue,
 			onSelect: (value) => onApply(value),
-			onCancel: () => {
-				this.preview(this.currentSetting());
-				done();
-			},
-			onSelectionChange: (value) => this.preview(value),
+			onCancel: () => done(),
 		});
 	}
 
-	render(width: number): string[] {
+	render(width: number): readonly string[] {
 		return this.active.render(width);
 	}
 
@@ -837,6 +897,18 @@ export default function (pi: ExtensionAPI) {
 	pi.registerCommand("设置", {
 		description: "中文设置面板（与内置 /settings 对齐）",
 		handler,
+	});
+
+	// /tree 会话树与分支摘要/导航流程汉化（仅显示层；/tree 命令及摘要选项内部值不变）
+	// 原型补丁幂等并支持 /reload 刷新；要恢复内置英文，删除本安装块并重启 pi
+	installTreeZhFeature(pi, {
+		treeSelector: TreeSelectorComponent,
+		extensionSelector: ExtensionSelectorComponent,
+		extensionEditor: ExtensionEditorComponent,
+		interactiveMode: InteractiveMode,
+		truncateToWidth,
+		wrapTextWithAnsi,
+		cursorMarker: CURSOR_MARKER,
 	});
 
 	// 中文 footer（含 TPS 段）与 /tps 命令；要恢复默认 footer 删除本行后重启

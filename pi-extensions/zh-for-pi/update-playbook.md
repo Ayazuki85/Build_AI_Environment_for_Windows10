@@ -136,6 +136,37 @@
    视图类名仍为 `McpManagerView`；`ctx.ui` 仍为 runner.js 的共享 uiContext 包装对象。
    任一不成立需重审拦截机制（文件头注释有完整说明）。
 
+## 第 4.10 步：审计 /tree 会话树（→ tree-zh.ts）
+
+1. 读取以下来源并提取全部固定英文文案：
+   - `R/modes/interactive/components/tree-selector.js`：标题、帮助项及键位 id、搜索、
+     空状态、过滤状态、节点角色/空态、compaction/branch_summary/model/thinking/custom/
+     context_edit/label/session_info 标签、工具调用连接词、标签编辑提示。
+   - `R/modes/interactive/interactive-mode.js` 的 `showTreeSelector()`：空会话、当前位置、
+     摘要选择、自定义摘要说明、导航/取消/复制通知与等待错误。
+   - `R/modes/interactive/components/status-indicator.js`：BranchSummaryStatusIndicator
+     的进度模板与真实 `app.interrupt` 键位。
+   - `R/modes/interactive/components/extension-selector.js` 和 `extension-editor.js`：
+     摘要对话框的导航/选择/取消、提交/换行/外部编辑器提示。
+2. 与 `EXT/tree-zh.ts` 的翻译表、结构化条目模式和对话框翻译函数逐项 diff。新增文案
+   用精确映射或受控正则补入；动态正文、用户标签、模型 ID、路径、命令、JSON 与错误详情
+   不得翻译。未命中文案保持英文。
+3. 机制核验：包根仍导出 `TreeSelectorComponent`、`ExtensionSelectorComponent`、
+   `ExtensionEditorComponent`、`InteractiveMode`；目标组件仍经 `render(width)` 输出；
+   树列表仍提供 `getEntryDisplayText(node, ...)` 且 `node.entry` 可区分条目类型；
+   选择器仍有 `baseTitle` 和可更新的 Text 子组件，摘要指示器仍有 `kind/message/setMessage`，
+   编辑器仍可经 `showExtensionEditor()` 后的 `editorContainer` 捕获。任一不成立需重审适配机制。
+   不得回退为对整行任意子串猜类型：工具结果和 custom_message 必须原样保留，
+   字面量用户标签 `(cleared)` 与名为 `empty` 的会话必须和内置空态区分。
+4. 不得把摘要选项数组改写为中文：`showTreeSelector()` 仍以 "No summary" 和
+   "Summarize with custom prompt" 等英文原值做控制流判断，只能翻译最终渲染行。
+5. 用临时 Node 纯函数探针与真实 Pi 组件做回归（临时文件放系统临时目录，验证后删除）。
+   覆盖动态正文、工具 JSON/bash/read 参数、custom_message、特殊用户标签、ANSI、行宽、
+   异常回退、重复安装、非目标对话框、英文内部选项值、通知原返回值和 Promise 身份。
+   真实组件窄宽度检查包括：搜索 12/16 列且焦点光标保留、空状态 12 列、
+   标签 20/30/40 列、选择器 20/30 列、编辑器 40/60 列；确保固定文案在内置截断/换行前翻译。
+   极窄宽度允许 Pi 按原行为省略超出部分，但不得残留被截断的英文固定标签。
+
 ## 第 5 步：翻译风格约定
 
 - select 选项显示为「中文 (英文原值)」，如「逐条 (one-at-a-time)」；专名不译（Mermaid、HTTP、OSC 8、TUI、Tokens 等）
@@ -154,19 +185,20 @@
 - `EXT/write-zh.ts` 头部注释（若第 4.7 步定位到了新模板文件，来源路径一并更新）
 - `EXT/scroll-indicator-zh.ts` 头部注释（若第 4.8 步定位到了新模板文件，来源路径一并更新）
 - `EXT/mcp-zh.ts` 头部注释（若第 4.9 步定位到了新来源文件，来源路径一并更新）
+- `EXT/tree-zh.ts` 头部注释
 - `EXT/index.ts` 头部注释
 - `EXT/README.md`：版本号行、「N 个条目 + 3 个子菜单」、结构表 items.ts 行的「N 项定义表」
   （N = 更新后 ITEMS 实际条数；命令数/快捷键行数若有变也同步 README 相关数字）
 
 ## 第 7 步：验收清单
 
-1. 对每个修改过的 .ts 文件调用 lsp_diagnostics，必须全部无错误
-2. 计数核对：ITEMS 条数 == 内置设置条目总数；ZH_COMMAND_DESCRIPTIONS 键数 == 内置命令数；
+1. 计数核对：ITEMS 条数 == 内置设置条目总数；ZH_COMMAND_DESCRIPTIONS 键数 == 内置命令数；
    EXPANDED_ROWS 行数 == 内置 expandedInstructions 条数；COMPACT_ROWS 条数 == compactInstructions 条数；
    BASH_PREVIEW_LINES == 内置 renderers/bash.js 同名常量；bash ANSI 私有前缀用例通过；
-   write 行数/文案匹配、代码正文保护、原型恢复及内置组件 identity 回归用例通过
-3. 向用户输出变更摘要：新增 / 变更 / 删除分别列了哪些条目
-4. 提醒用户 `/reload` 或重启 pi 生效
+   write 行数/文案匹配、代码正文保护、原型恢复及内置组件 identity 回归用例通过；
+   /tree 固定文案、动态内容保护、摘要英文内部值、ANSI/宽度、幂等与异常回退探针检查通过
+2. 向用户输出变更摘要：新增 / 变更 / 删除分别列了哪些条目
+3. 提醒用户 `/reload` 或重启 pi 生效
 
 ## 范围外（不要动）
 

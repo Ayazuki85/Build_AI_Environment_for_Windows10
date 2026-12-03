@@ -5,7 +5,7 @@
  * 键位列由调用方注入 getKeys（来自 ctx.ui.custom() 注入的真实 KeybindingsManager，
  * 含用户 keybindings.json 覆盖与平台差异）；本文件不做任何 pi 运行时 import，可独立测试。
  *
- * 对应 pi 版本：1.5.2（handleHotkeysCommand 模板，dist/modes/interactive/interactive-mode.js）
+ * 对应 pi 版本：1.7.0（handleHotkeysCommand 模板，dist/modes/interactive/interactive-mode.js）
  */
 
 /** 一行定义：ids 为键位 id（tui.editor.* / tui.input.* / app.*），同行多 id 合并显示；
@@ -62,7 +62,8 @@ export const SECTIONS: HotkeySection[] = [
 		title: "其他",
 		rows: [
 			{ ids: ["tui.input.tab"], zh: "路径补全 / 接受自动补全" },
-			{ ids: ["app.interrupt"], zh: "取消补全 / 中断生成" },
+			{ ids: ["tui.select.cancel"], zh: "取消自动补全" },
+			{ ids: ["app.interrupt"], zh: "中断生成或正在运行的 bash 命令" },
 			{ ids: ["app.clear"], zh: "清空输入框（第一次）/ 退出（第二次）" },
 			{ ids: ["app.exit"], zh: "退出（输入框为空时）" },
 			{ ids: ["app.suspend"], zh: "挂起到后台" },

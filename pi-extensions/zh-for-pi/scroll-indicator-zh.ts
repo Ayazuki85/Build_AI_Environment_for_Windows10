@@ -30,14 +30,14 @@
  * - 要恢复内置英文：删除 index.ts 中 installScrollIndicatorZhFeature(pi) 一行并
  *   重启 pi（原型补丁不随 /reload 卸载）
  *
- * 对应 pi 版本：1.5.2（文案模板见 dist/modes/interactive/tui-renderer.js 的
+ * 对应 pi 版本：1.7.0（文案模板见 dist/modes/interactive/tui-renderer.js 的
  * scrollToEndIndicator；触发条件见 pi-tui tui-alt-screen.js 的
  * compositeScrollToEndIndicator：followEnd && !isFollowingEnd 时叠加到底部居中）
  */
 
 import type { ExtensionAPI, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import { Container, type Keybinding } from "@earendil-works/pi-tui";
-import { formatKey } from "./hotkeys-zh.ts";
+import { formatActionKeys } from "./hotkeys-zh.ts";
 
 /** 内置回到底部提示的键位 id（pi-tui 默认绑定 ctrl+end；显示格式同内置 keyDisplayText） */
 const BOTTOM_KEYBINDING = "tui.altScreen.bottom";
@@ -60,7 +60,7 @@ interface ScrollIndicatorProto {
 function buildZhFactory(theme: Theme, kb: KeybindingsManager): ScrollIndicatorFactory {
 	return () => {
 		const keys = kb.getKeys(BOTTOM_KEYBINDING as Keybinding);
-		const shortcut = keys.length > 0 ? formatKey(keys.join("/")) : "";
+		const shortcut = keys.length > 0 ? formatActionKeys(keys) : "";
 		const label = ` ↓ 跳转到最新消息${shortcut ? ` · ${shortcut}` : ""} `;
 		return theme.bg("selectedBg", theme.fg("text", label));
 	};

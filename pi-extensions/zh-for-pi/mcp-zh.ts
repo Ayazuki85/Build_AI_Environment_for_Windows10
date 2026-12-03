@@ -5,7 +5,7 @@
  * dist/bundle/chunks/chunk-*.js）：服务器列表页（`MCP servers`，状态行如
  * `connected · 16 tools · direct · global`）、单个服务器页（Enable/Sign in/Tools/
  * Reconnect/Sign out/Exposure/Disable + 三行 details）、工具列表页、暴露方式
- * 选择页、OAuth 登录页（redirectUrl）与状态页（Connecting…/Reconnecting…），
+ * 选择页、OAuth 登录页（redirectUrl）与状态页（Contacting…/Connecting…），
  * 另有 `/mcp login|logout|reconnect` 的 notify/select/input 消息。全部为硬编码英文。
  *
  * 机制（与 scroll-indicator-zh 同源的运行时拦截，不改 dist 文件）：
@@ -36,7 +36,7 @@
  * - 非 TUI 模式的 `pi mcp` CLI 输出（cli.js）不在范围
  * - 要恢复内置英文：删除 index.ts 中 installMcpZhFeature(pi) 一行并 /reload
  *
- * 对应 pi 版本：1.5.2（文案来源：dist/extensions/mcp/index.js 的
+ * 对应 pi 版本：1.7.0（文案来源：dist/extensions/mcp/index.js 的
  * serversMenu/serverMenu/showTools/chooseExposure/runAction/formatStatus/
  * loginCommand 与 dist/extensions/mcp/ui.js 的 McpManagerView；打包位置可用
  * `grep -ln "Nothing to show." R/bundle/chunks/*.js` 复核）

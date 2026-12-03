@@ -1,10 +1,10 @@
 /**
- * items.ts — 35 个设置项定义表（与内置 /settings 面板一一对应）
+ * items.ts — 34 个设置项定义表（与内置 /settings 面板一一对应）
  *
  * 数据驱动：pi 更新增删设置项时只需改动本表。
  * 纯数据 + 纯函数，不 import 任何 pi 包，可用 node --test 直接测试。
  *
- * 对应 pi 版本：1.5.2
+ * 对应 pi 版本：1.7.0
  * 条目顺序 = 内置面板顺序（bundle 提取）：图片/编辑器/终端类紧跟 autocompact。
  * 条件显示：仅 show-images、image-width-cells 依赖终端图片支持（内置行为，
  * spec 表格误标 4 项）；auto-resize-images、block-images 无条件显示。
@@ -180,14 +180,12 @@ export const ITEMS: ItemDef[] = [
 		["完成后渲染 (final)", "final"],
 		["流式渲染 (streaming)", "streaming"],
 	]),
-	tog("cache-miss-notices", "缓存未命中提示", "在会话记录中显示缓存费用与提供商恢复诊断提示", ["showCacheMissNotices"], false),
 	tog("collapse-changelog", "精简更新日志", "更新后显示精简版 changelog", ["collapseChangelog"], false),
 	sel("quiet-startup", "安静启动", "启动时禁用详细输出（header=仅保留启动页眉）", ["quietStartup"], false, [
 		["开 (true)", true],
 		["仅页眉 (header)", "header"],
 		["关 (false)", false],
 	]),
-	tog("install-telemetry", "安装遥测", "更新后发送匿名版本上报", ["enableInstallTelemetry"], true),
 	sel("default-project-trust", "默认项目信任", "无扩展或无已保存决定时项目信任的兜底行为", ["defaultProjectTrust"], "ask", [
 		["询问 (ask)", "ask"],
 		["总是信任 (always)", "always"],
@@ -206,6 +204,7 @@ export const ITEMS: ItemDef[] = [
 		["全部 (all)", "all"],
 	]),
 	sub("warnings", "警告开关", "启用或禁用各类警告", ["warnings"]),
+	sub("notices", "通知开关", "缓存未命中、缓存预热、压缩成本和推理内容丢弃的通知", ["notices"]),
 	sub("model-thinking", "每模型默认思考级别", "为特定模型覆盖默认思考级别", ["modelThinkingLevels"]),
 	sel("tui-mode", "界面模式", "界面布局；常规模式使用终端原生滚动缓冲区", ["tuiMode"], "fullscreen", [
 		["常规 (regular)", "regular"],
@@ -220,7 +219,7 @@ export const ITEMS: ItemDef[] = [
 		["常显 (always)", "always"],
 		["隐藏 (hidden)", "hidden"],
 	]),
-	tog("fullscreen-copy-on-select", "全屏选中复制", "全屏模式下自动复制选中文本；关闭后按 Ctrl+X 复制选中", ["fullscreenCopyOnSelect"], true),
+	tog("fullscreen-copy-on-select", "全屏选中复制", "全屏模式下自动复制选中文本；关闭后使用复制选中快捷键", ["fullscreenCopyOnSelect"], true),
 	{
 		id: "fullscreen-wheel-scroll-lines",
 		label: "全屏滚轮滚动",
@@ -246,26 +245,60 @@ export function visibleItems(imagesSupported: boolean): ItemDef[] {
 	return ITEMS.filter((item) => !item.requiresImages || imagesSupported);
 }
 
-/** 当前生效的英文原值：settings.json 已设置用文件值，否则用 pi 默认值 */
-export function currentRaw(item: ItemDef, settings: SettingsObject): RawValue {
+/** 当前生效的英文原值：settings.json 已设置用文件值，否则用 pi 默认值（含环境变量回退） */
+export function currentRaw(
+	item: ItemDef,
+	settings: SettingsObject,
+	env: Readonly<Record<string, string | undefined>> = process.env,
+): RawValue {
 	const value = getByPath(settings, item.path);
+	if (item.id === "fullscreen-wheel-scroll-lines") {
+		// SettingsManager.getFullscreenWheelScrollLines：有限数字取整并限制为 1–100，否则 auto
+		return typeof value === "number" && Number.isFinite(value)
+			? Math.max(1, Math.min(100, Math.floor(value)))
+			: item.defaultRaw;
+	}
 	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
 		return value;
 	}
+	if (item.id === "show-hardware-cursor") return env.PI_HARDWARE_CURSOR === "1";
+	if (item.id === "clear-on-shrink") return env.PI_CLEAR_ON_SHRINK === "1";
 	return item.defaultRaw;
+}
+
+/** 内置会临时加入当前自定义滚轮档位，并按 auto、数字升序排列。 */
+export function optionsForRaw(item: ItemDef, raw: RawValue): OptionMap[] {
+	if (item.id !== "fullscreen-wheel-scroll-lines" || typeof raw !== "number" || !Number.isFinite(raw)) {
+		return item.options;
+	}
+	const value = Math.max(1, Math.min(100, Math.floor(raw)));
+	const options = item.options.some((option) => option.raw === value)
+		? [...item.options]
+		: [...item.options, { display: String(value), raw: value }];
+	return options.sort((a, b) => {
+		if (a.raw === "auto") return -1;
+		if (b.raw === "auto") return 1;
+		return Number(a.raw) - Number(b.raw);
+	});
 }
 
 /** 原值 → 显示文本；未命中选项时走 formatFallback，再兜底 String(raw) */
 export function displayForRaw(item: ItemDef, raw: RawValue): string {
-	const option = item.options.find((o) => o.raw === raw);
+	const option = optionsForRaw(item, raw).find((o) => o.raw === raw);
 	if (option) return option.display;
 	if (item.formatFallback) return item.formatFallback(raw);
 	return String(raw);
 }
 
-/** 显示文本 → 原值；仅对 options 内的 display 可逆（values 循环只会产生这些值） */
+/** 显示文本 → 原值；支持内置动态加入的 1–100 滚轮档位。 */
 export function rawForDisplay(item: ItemDef, display: string): RawValue | undefined {
-	return item.options.find((o) => o.display === display)?.raw;
+	const option = item.options.find((o) => o.display === display)?.raw;
+	if (option !== undefined) return option;
+	if (item.id === "fullscreen-wheel-scroll-lines" && /^\d+$/.test(display)) {
+		const value = Number(display);
+		if (value >= 1 && value <= 100 && String(value) === display) return value;
+	}
+	return undefined;
 }
 
 /** model-thinking 项的值摘要（内置为 "none" / "N configured"） */

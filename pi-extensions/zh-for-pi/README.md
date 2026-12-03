@@ -2,10 +2,10 @@
 
 ## 功能一：/settings的汉化
 
-`/设置` 命令打开全中文设置面板，功能与内置 `/settings` 100% 对齐（35 个条目 + 3 个子菜单，支持顶部搜索），
+`/设置` 命令打开全中文设置面板，功能与内置 `/settings` 100% 对齐（34 个条目 + 4 个子菜单，支持顶部搜索），
 读写同一个 `~/.pi/agent/settings.json`。
 
-**对应 pi 版本：1.5.2**（条目定义数据驱动，pi 增删设置项时只需改 `items.ts` 一行）。
+**对应 pi 版本：1.7.0**（条目定义数据驱动，pi 增删设置项时只需改 `items.ts` 一行）。
 
 ## 功能二：斜杠命令描述汉化
 
@@ -24,7 +24,7 @@ pi 捆绑扩展命令 `/llama`、`/mcp`（dist/extensions/ 注册，非内置命
 
 ## 功能三：/hotkeys的汉化
 
-`/快捷键` 命令在聊天区输出中文版快捷键表（三区 34 行，与内置 `/hotkeys` 对齐），
+`/快捷键` 命令在聊天区输出中文版快捷键表（三区 35 行，与内置 `/hotkeys` 对齐），
 键位列读取真实生效键位——改过 `keybindings.json` 后显示自定义键位。
 
 机制：`ctx.ui.custom()` 注入的 KeybindingsManager 取键位（同步 done 捕获、零闪烁），
@@ -71,7 +71,7 @@ TPS 功能合并自 pi-token-speed（MIT，作者 Gabriel Sanhueza）。
 1:1 对齐。收起态：
 
 ```
-pi v1.5.2
+pi v1.7.0
 Esc 中断 · ctrl+c/ctrl+d 清空/退出 · / 命令 · ! bash · ctrl+o 更多
 
 Pi 能讲解自己的功能并查阅自己的文档，直接问它怎么用 Pi 或怎么给 Pi 写拓展。
@@ -141,7 +141,7 @@ pi 升级后在 TUI 输入 `/update-zh-for-pi`：命令读取随附的 `update-p
 手册覆盖：`items.ts`（设置项）、`commands-zh.ts`（命令描述）、`hotkeys-zh.ts`
 （快捷键表）、`header-zh.ts`（启动页眉行）、`bash-zh.ts` / `write-zh.ts`（工具渲染）、
 `scroll-indicator-zh.ts`（全屏回到底部提示）、`mcp-zh.ts`（MCP 管理器）、
-各文件版本注释与 README 计数。
+`tree-zh.ts`（/tree 会话树）、各文件版本注释与 README 计数。
 `footer.ts` / `tps-*.ts` 为定制代码，不在更新范围。
 
 ## 功能八：全屏模式「回到底部」提示汉化
@@ -197,25 +197,59 @@ getPrototypeOf 陷阱落到 pi 自己的实例上），对 pi-tui `TuiAltScreen`
 - 非 TUI 模式的 `pi mcp` CLI 输出不在范围
 - 要恢复内置英文：删除 `index.ts` 中 `installMcpZhFeature(pi)` 一行并 /reload
 
+## 功能十：/tree 会话树完整汉化
+
+`/tree` 命令名保持不变。打开后的标题、移动/翻页/分支/复制等帮助项、搜索提示、
+空状态、过滤状态、节点固定标签、标签编辑，以及后续分支摘要选择、自定义摘要说明、
+摘要进度、导航和复制通知均显示中文。例如：
+
+```text
+会话树
+↑/↓ 移动 · ←/→ 翻页 · …
+输入以搜索：
+用户：原始消息正文
+助手：原始回复正文
+```
+
+消息正文、摘要正文、用户标签、会话名称、模型 ID、工具名、路径、命令和 JSON 参数
+不翻译。`No summary` / `Summarize` / `Summarize with custom prompt` 只翻译显示，
+内部选项值仍保持英文，因此分支摘要选择逻辑不变。
+
+机制：包装 Pi 包根导出的 `TreeSelectorComponent`、`ExtensionSelectorComponent`、
+`ExtensionEditorComponent` 的渲染入口，在布局前翻译现有 `Text` 组件；树条目则依据
+`entry.type` 和消息元数据只改固定标签，工具结果与 `custom_message` 正文不做字符串猜测。
+`InteractiveMode` 的已知 `/tree` 通知使用精确翻译。未命中的新增文案回退英文，不修改
+Pi 的 `dist`，不注册 `/tree` 或 `/会话树` 命令。
+实现见 `tree-zh.ts`。
+
+已知限制：
+
+- 依赖 Pi 1.7.0 的原型渲染结构、`getEntryDisplayText()` 条目元数据，以及 `baseTitle`、
+  `kind/message/setMessage`、`editorContainer` 等内部属性；Pi 升级若重构，特性检测失败时回退英文。
+- 工具调用格式化文本整体保留原样，避免工具参数、路径或命令中的英文标记被误译。
+- 原型补丁不随 `/reload` 卸载；要恢复内置英文，删除 `index.ts` 中
+  `installTreeZhFeature(...)` 安装块并**重启 pi**。
+
 ## 该拓展结构
 
 | 文件               | 职责                                         |
 | ---------------- | ------------------------------------------ |
 | `settings-io.ts` | settings.json 读写（容错加载、原子写、`.bak` 备份）       |
-| `items.ts`       | 35 项定义表（中文标签/描述、选项映射、默认值、字段路径）             |
+| `items.ts`       | 34 项定义表（中文标签/描述、选项映射、默认值、字段路径）             |
 | `commands-zh.ts` | 斜杠命令翻译表、描述替换纯函数、autocomplete provider 包装器 |
-| `hotkeys-zh.ts`  | 快捷键表行定义（3 区 34 行中文翻译）、键位格式化、Markdown 构建纯函数 |
+| `hotkeys-zh.ts`  | 快捷键表行定义（3 区 35 行中文翻译）、键位格式化、Markdown 构建纯函数 |
 | `header-zh.ts`   | 启动页眉行定义（展开 19 行 / 收起 5 条 + onboarding 文案）、构建纯函数、ZhHeader 组件 |
 | `bash-zh.ts`     | bash 工具同名覆盖：中文 renderCall/renderResult（耗时、截断警告、展开提示） |
 | `write-zh.ts`    | write 中文提示适配层：复用内置组件、路径渲染与高亮缓存         |
 | `scroll-indicator-zh.ts` | 全屏「回到底部」提示汉化（TuiAltScreen scrollToEndIndicator 补丁） |
 | `mcp-zh.ts`      | /mcp 管理器汉化（共享 ctx.ui 包装 + McpManagerView 菜单翻译 + OAuth 页重写） |
+| `tree-zh.ts`     | /tree 主界面、节点标签、分支摘要对话框与导航通知汉化；命令名和动态内容不变 |
 | `footer.ts`      | 中文 footer 渲染、编辑器边框、TPS 事件接线、`/tps` 注册      |
 | `tps-engine.ts`  | TPS 测量引擎 + 时间滑动窗口                          |
 | `tps-config.ts`  | `tokenSpeed` 配置类型、默认值、校验、settings.json 读写 |
 | `tps-command.ts` | `/tps` 交互式设置菜单                             |
 | `update-playbook.md` | `/update-zh-for-pi` 注入的操作手册（审计流程、翻译约定、验收清单） |
-| `index.ts`       | 命令入口与全部 UI（主面板、3 个子菜单）                     |
+| `index.ts`       | 命令入口与全部 UI（主面板、4 个子菜单）                     |
 
 ## 已知限制
 
